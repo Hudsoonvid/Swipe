@@ -260,7 +260,11 @@ const $ = (id) => document.getElementById(id);
 // Present when this page runs inside the Swipe Host desktop app, which adds
 // what browsers can't do: capture without prompts and move the mouse/keyboard.
 const native = window.swipeNative || null;
-const params = new URLSearchParams(location.search);
+// Present when Google Apps Script serves this page (google/Code.gs), so it
+// loads on networks that block github.io. The page then sits in a Google
+// frame, so its own address and query aren't the ones people see or share.
+const embed = window.SWIPE_EMBED || null;
+const params = new URLSearchParams(embed ? embed.query || '' : location.search);
 
 // ---------- helpers ----------
 
@@ -915,8 +919,11 @@ function showPreview() {
 // Invite link + QR code (only when this page has a web address others can open).
 function inviteLink() {
   if (!/^https?:$/.test(location.protocol) || !host.code) return '';
+  const pw = $('linkPw').checked ? `&p=${encodeURIComponent(host.password)}` : '';
+  // Google drops the #part before Apps Script sees it, so links to it use ?c=.
+  if (embed?.url) return `${embed.url}?c=${host.code}${pw}`;
   const base = location.href.split('#')[0];
-  return `${base}#c=${host.code}${$('linkPw').checked ? `&p=${encodeURIComponent(host.password)}` : ''}`;
+  return `${base}#c=${host.code}${pw}`;
 }
 function renderInvite() {
   const link = inviteLink();
@@ -1566,13 +1573,15 @@ for (const ev of ['pointermove', 'pointerdown', 'touchstart']) $('session').addE
 
 // Invite links: #c=CODE&p=PASSWORD fills in (and with both, joins).
 (() => {
-  const h = new URLSearchParams(location.hash.slice(1));
+  const h = new URLSearchParams(embed ? embed.link || '' : location.hash.slice(1));
   const c = normalizeCode(h.get('c'));
   if (c.length !== 9) return;
   $('codeIn').value = formatCode(c);
   const p = h.get('p');
   if (p) $('pwIn').value = p;
-  history.replaceState(null, '', location.pathname + location.search);
+  // Take the code and password out of the address bar.
+  if (embed) { try { google.script.history.replace(null, {}, ''); } catch {} }
+  else history.replaceState(null, '', location.pathname + location.search);
   if (p) setTimeout(() => connect(c, p), 0);
   else $('pwIn').focus();
 })();

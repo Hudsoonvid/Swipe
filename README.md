@@ -17,6 +17,8 @@ Use your PC from any of your other devices: phone, iPad, laptop or TV, from anyw
 
 The installers are rebuilt and published automatically on every change to `main` (release "Swipe Host (latest)"). To run from source instead: `npm ci --prefix desktop && npm start --prefix desktop`.
 
+**School or work network blocks github.io?** Set up the Google address once (2 minutes): see [google/README.md](google/README.md). It serves the same page from `script.google.com` and updates itself on every push.
+
 ## Using your PC
 
 - **Mouse and keyboard** work as usual. In full screen, Esc, Alt+Tab and similar keys go to the PC.

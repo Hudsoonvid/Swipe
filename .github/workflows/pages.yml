@@ -5,7 +5,8 @@ name: Web page
 on:
   push:
     branches: [main]
-    paths: [swipe.html, web/icons/**, .github/workflows/pages.yml]
+    # Anything swipe.html is built from, so every change to the page goes live.
+    paths: [swipe.html, standalone/**, web/js/**, web/vendor/**, web/icons/**, tools/build-standalone.mjs, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +26,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Built fresh, so the page is never older than its sources.
+      - name: Build swipe.html
+        run: npm run build:standalone
       - name: Assemble site
         run: |
           mkdir -p _site/icons

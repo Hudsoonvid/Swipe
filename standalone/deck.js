@@ -29,6 +29,10 @@ const deck = (() => {
   .hk.editing button:not(.add)::after { content:'✎'; position:absolute; right:6px; top:4px; font-size:.8rem; color:#9cc0ff; }
   .hk button.add { border-style:dashed; color:#8f9bb0; background:none; }
   .deck-area { position:relative; width:100%; height:100%; }
+  .deck-sound { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; color:#e8ecf3; padding:16px; }
+  .deck-sound .ic { font-size:3.5rem; line-height:1; }
+  .deck-sound p { margin:0; color:#8f9bb0; max-width:420px; }
+  .deck-sound button { font:600 1rem system-ui,sans-serif; padding:12px 18px; border-radius:12px; border:1px solid #2b3446; background:#161c28; color:#e8ecf3; cursor:pointer; }
   .deck-empty { color:#8f9bb0; text-align:center; margin-top:20%; }
   .dwin { position:absolute; padding:4px; display:flex; flex-direction:column; min-width:0; min-height:0; }
   .dwin-body { flex:1; min-height:0; display:flex; flex-direction:column; position:relative; }
@@ -246,6 +250,7 @@ const deck = (() => {
     return {
       preset: 'kb-top', windows: presetWindows('kb-top'), kb: 80, cols: 4,
       padMode: 'trackpad', speed: 1, scroll: 1, natural: true, snap: true, penMouse: false, gestures: true, threeDrag: false,
+      sound: false, soundOnly: false, // play the PC's sound here; hide every window while doing so
       hotkeys: DEFAULT_HOTKEYS.map((x) => ({ ...x })),
     };
   }
@@ -267,6 +272,7 @@ const deck = (() => {
   function save() { store.set('deck', JSON.stringify(cfg)); }
   function applyPreset(id) {
     cfg.preset = id;
+    cfg.soundOnly = false;
     cfg.windows = presetWindows(id);
     save();
     render();
@@ -276,8 +282,10 @@ const deck = (() => {
   let root = null;
   let editing = false; // editing hotkeys
   let arranging = false; // moving & resizing windows
-  let stream = null; // the PC's picture, for the Screen window
-  let videoWanted = null; // what we last asked the PC for
+  let stream = null; // the PC's picture and/or sound
+  let mediaWanted = null; // what we last asked the PC for: 'video' (with sound), 'audio' or ''
+  let soundState = ''; // '', 'playing', 'blocked' (needs a tap first) or 'none' (the PC has no sound to send)
+  const speaker = new Audio();
   const pens = new Set();
   const state = { fn: false, latched: new Set(), held: new Map(), usedWhileHeld: false, repeat: null };
 
@@ -788,12 +796,67 @@ const deck = (() => {
       v.play?.().catch(() => {});
       el.querySelector('.scr-msg').hidden = !!s;
     });
+    playSound();
   }
-  function wantsVideo() { return !!cfg.windows.screen?.show; }
-  function syncVideo() {
-    const want = wantsVideo();
-    if (want === videoWanted) return;
-    if (typeof setDeckVideo === 'function' && setDeckVideo(want)) videoWanted = want;
+  function wantsVideo() { return !cfg.soundOnly && !!cfg.windows.screen?.show; }
+  function syncMedia() {
+    const want = wantsVideo() ? 'video' : cfg.sound || cfg.soundOnly ? 'audio' : '';
+    if (want !== mediaWanted && setDeckMedia(want, !!mediaWanted)) {
+      mediaWanted = want;
+      setStream(null); // the new one is on its way
+    } else playSound();
+  }
+
+  // ----- the PC's sound on this device's speakers -----
+  function playSound() {
+    const tracks = (cfg.sound || cfg.soundOnly) && stream ? stream.getAudioTracks() : [];
+    if (!tracks.length) {
+      speaker.pause();
+      speaker.srcObject = null;
+      const missing = !!stream && (cfg.sound || cfg.soundOnly);
+      return missing ? noSound() : setSoundState('');
+    }
+    if (speaker.srcObject?.getAudioTracks()[0] !== tracks[0]) speaker.srcObject = new MediaStream(tracks);
+    speaker.play().then(() => setSoundState('playing'), (e) => {
+      // Phones only start sound after a tap; the next one anywhere will do.
+      if (e.name === 'NotAllowedError') setSoundState('blocked');
+    });
+  }
+  document.addEventListener('click', () => { if (soundState === 'blocked') playSound(); }, true);
+  function noSound() {
+    if (soundState !== 'none') toast('This PC isn’t sending any sound. Swipe Host can only send it from Windows.', 5000);
+    setSoundState('none');
+  }
+  function setSoundState(s) {
+    soundState = s;
+    const p = root?.querySelector('.deck-sound p');
+    if (p) p.textContent = soundText();
+  }
+  function soundText() {
+    return {
+      playing: 'The PC’s sound is playing on this device.',
+      blocked: 'Tap anywhere to start the sound.',
+      none: 'This PC isn’t sending any sound. Swipe Host can only send it from Windows.',
+    }[soundState] || 'Starting the sound…';
+  }
+  function buildSoundOnly() {
+    const el = document.createElement('div');
+    el.className = 'deck-sound';
+    el.append(Object.assign(document.createElement('div'), { className: 'ic', textContent: '🔊' }), h('b', 'Sound only'), h('p', soundText()),
+      btn('⌨🖱 Show keyboard & trackpad', () => setSoundOnly(false)));
+    return el;
+  }
+  // Called from a tap, so play() here also unlocks the speaker on iPhone/iPad.
+  function unlockSpeaker() { speaker.play().catch(() => {}); }
+  function setSoundOnly(on = !cfg.soundOnly) {
+    cfg.soundOnly = on;
+    if (on) {
+      unlockSpeaker();
+      arranging = editing = false;
+    }
+    save();
+    closeSheet();
+    render();
   }
 
   function buildHotkeys() {
@@ -835,7 +898,7 @@ const deck = (() => {
     const build = { screen: buildScreen, keyboard: buildKeyboard, trackpad: buildTrackpad, hotkeys: buildHotkeys };
     const area = document.createElement('div');
     area.className = 'deck-area';
-    const wins = Object.entries(cfg.windows).filter(([id, w]) => w.show && build[id]).sort((a, b) => a[1].z - b[1].z);
+    const wins = cfg.soundOnly ? [] : Object.entries(cfg.windows).filter(([id, w]) => w.show && build[id]).sort((a, b) => a[1].z - b[1].z);
     for (const [id, w] of wins) {
       const win = document.createElement('div');
       win.className = 'dwin';
@@ -855,9 +918,12 @@ const deck = (() => {
       } else win.append(body);
       area.append(win);
     }
-    if (!wins.length) area.append(Object.assign(document.createElement('p'), { className: 'deck-empty', textContent: 'No windows shown. Tap ⚙ Layout to pick a preset or turn windows on.' }));
+    if (cfg.soundOnly) area.append(buildSoundOnly());
+    else if (!wins.length) area.append(Object.assign(document.createElement('p'), { className: 'deck-empty', textContent: 'No windows shown. Tap ⚙ Layout to pick a preset or turn windows on.' }));
     root.replaceChildren(area);
-    syncVideo();
+    $('deckSoundBtn').classList.toggle('on', cfg.soundOnly);
+    $('deckArrangeBtn').classList.toggle('on', arranging);
+    syncMedia();
   }
   function place(el, w) {
     el.style.left = `${w.x}%`;
@@ -935,6 +1001,7 @@ const deck = (() => {
   function toggleArrange(on = !arranging) {
     arranging = on;
     editing = false;
+    if (on) cfg.soundOnly = false;
     closeSheet();
     render();
     if (on) toast('Drag a window by its top bar, resize it from the corner. Tap ⤢ again when done.', 5000);
@@ -974,6 +1041,7 @@ const deck = (() => {
         const w = cfg.windows[pid];
         const b = btn(`${w.show ? '☑' : '☐'} ${label}`, () => {
           w.show = !w.show;
+          cfg.soundOnly = false;
           if (w.show) w.z = Math.max(0, ...Object.values(cfg.windows).map((x) => x.z || 0)) + 1;
           cfg.preset = '';
           save();
@@ -990,6 +1058,21 @@ const deck = (() => {
       arr.append(btn('⤢ Move & resize windows', () => toggleArrange(true)));
       box.append(arr);
       box.append(Object.assign(h('p', 'Windows can overlap; drag them anywhere and resize them from the corner, like Stage Manager. The Screen window shows the PC’s picture so you can touch it directly.'), { className: 'hint' }));
+
+      box.append(h('h4', 'Sound'));
+      const snd = document.createElement('div');
+      snd.className = 'opts';
+      snd.append(
+        btn(`${cfg.sound ? '☑' : '☐'} Play the PC’s sound here`, () => {
+          cfg.sound = !cfg.sound;
+          if (cfg.sound) unlockSpeaker();
+          else cfg.soundOnly = false;
+          save();
+          render();
+          openSettings();
+        }, cfg.sound ? 'on' : ''),
+        btn('🔊 Sound only (no keyboard or trackpad)', () => setSoundOnly(true), cfg.soundOnly ? 'on' : ''));
+      box.append(snd);
 
       box.append(h('h4', 'Keyboard size'));
       const sizes = document.createElement('div');
@@ -1052,6 +1135,7 @@ const deck = (() => {
       hb.append(btn(editing ? 'Done editing hotkeys' : '✎ Edit hotkeys', () => {
         editing = !editing;
         arranging = false;
+        if (editing) cfg.soundOnly = false;
         if (editing && !cfg.windows.hotkeys.show) {
           cfg.windows.hotkeys.show = true;
           cfg.windows.hotkeys.z = Math.max(0, ...Object.values(cfg.windows).map((x) => x.z || 0)) + 1;
@@ -1129,7 +1213,9 @@ const deck = (() => {
     }
     root.hidden = false;
     cfg = load();
-    videoWanted = null; // ask the PC again after (re)connecting
+    mediaWanted = null; // ask the PC again after (re)connecting
+    stream = null;
+    soundState = '';
     render();
   }
   function hide() {
@@ -1143,13 +1229,14 @@ const deck = (() => {
     clearTimeout(state.repeat?.t);
     clearInterval(state.repeat?.i);
     stream = null;
-    videoWanted = null;
+    mediaWanted = null;
+    playSound();
     pens.clear();
     root?.remove();
     root = null;
   }
   return {
-    show, hide, openSettings, parseAction, runAction, applyPreset, toggleArrange, setStream, wantsVideo, updateScreens,
+    show, hide, openSettings, parseAction, runAction, applyPreset, toggleArrange, setStream, setSoundOnly, noSound, wantsVideo, updateScreens,
     get config() { return cfg; },
     get arranging() { return arranging; },
   };

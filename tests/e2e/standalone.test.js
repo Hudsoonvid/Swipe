@@ -462,6 +462,77 @@ test('iPad control deck: keyboard, trackpad and hotkeys with no video; layouts a
   for (const c of [ipad, host]) await c.ctx.close();
 });
 
+test('deck sound only: hides keyboard & trackpad, plays the PC sound here with no video, and comes back', { timeout: 120_000 }, async () => {
+  const host = await open(true, { native: true });
+  await host.page.waitForFunction(() => document.getElementById('shareStatus').textContent.includes('Waiting'), null, { timeout: 15_000 });
+  await host.page.uncheck('#askNew');
+  const code = (await host.page.textContent('#myCode')).replace(/\s/g, '');
+  const password = await host.page.textContent('#myPw');
+  const phone = await open();
+  await phone.page.setViewportSize({ width: 390, height: 844 });
+  await phone.page.fill('#codeIn', code);
+  await phone.page.fill('#pwIn', password);
+  await phone.page.click('#deckConnectBtn');
+  await phone.page.waitForSelector('#deck .kb', { timeout: 30_000 });
+
+  // A PC that has no sound to send says so.
+  await phone.page.click('#deckSoundBtn');
+  await phone.page.waitForFunction(() => /isn’t sending any sound/.test(document.querySelector('.deck-sound p')?.textContent));
+  assert.equal(await phone.page.locator('#deck .dwin').count(), 0);
+  await phone.page.click('#deckSoundBtn');
+  await phone.page.waitForSelector('#deck .kb');
+
+  // From here on there is sound, so that message must not come back.
+  await phone.page.evaluate(() => {
+    window.__noSound = 0;
+    new MutationObserver(() => { if (/isn’t sending any sound/.test(document.getElementById('toast').textContent)) window.__noSound++; })
+      .observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true });
+  });
+  // With sound (a tone standing in for the Windows loopback): audio only.
+  await host.page.evaluate(() => {
+    const ac = new AudioContext();
+    const osc = ac.createOscillator();
+    const out = ac.createMediaStreamDestination();
+    osc.connect(out);
+    osc.start();
+    window.__swipe.host.screens[0].stream.addTrack(out.stream.getAudioTracks()[0]);
+  });
+  const kinds = () => host.page.evaluate(() => [...window.__swipe.host.viewers.values()][0].call?.peerConnection.getSenders().map((s) => s.track?.kind).sort());
+  const heard = () => phone.page.waitForFunction(async () => {
+    const pc = window.__swipe.view.call?.peerConnection;
+    if (!pc) return false;
+    let energy = 0;
+    (await pc.getStats()).forEach((s) => { if (s.type === 'inbound-rtp' && s.kind === 'audio') energy = s.totalAudioEnergy; });
+    return energy > 0.001;
+  }, null, { timeout: 20_000, polling: 300 });
+  await phone.page.click('#deckSoundBtn');
+  await phone.page.waitForFunction(() => /is playing on this device/.test(document.querySelector('.deck-sound p')?.textContent), null, { timeout: 20_000 });
+  await heard();
+  assert.deepEqual(await kinds(), ['audio']);
+
+  // Remembered on reconnect, and the old layout is untouched.
+  await phone.page.click('#endBtn');
+  await phone.page.click('#pcList .deck-go');
+  await phone.page.waitForFunction(() => /is playing on this device/.test(document.querySelector('.deck-sound p')?.textContent), null, { timeout: 30_000 });
+  await phone.page.click('.deck-sound button');
+  await phone.page.waitForSelector('#deck .dwin[data-panel="trackpad"]');
+  await host.page.waitForFunction(() => ![...window.__swipe.host.viewers.values()][0].call);
+
+  // Sound together with the controls, then with the picture.
+  await phone.page.click('#deckBtn');
+  await phone.page.click('#deckSheet button:has-text("Play the PC’s sound here")');
+  await phone.page.click('#deckSheet button:has-text("Done")');
+  await heard();
+  assert.deepEqual(await kinds(), ['audio']);
+  assert.equal(await phone.page.locator('#deck .kb').count(), 1);
+  await phone.page.evaluate(() => window.__swipe.deck.applyPreset('screen-kb'));
+  await phone.page.waitForFunction(() => document.querySelector('#deck .scr video')?.videoWidth > 0, null, { timeout: 20_000 });
+  await heard();
+  assert.deepEqual(await kinds(), ['audio', 'video']);
+  assert.equal(await phone.page.evaluate(() => window.__noSound), 0);
+  for (const c of [phone, host]) await c.ctx.close();
+});
+
 test('iPad deck: Screen window (touch directly), Direct mode, monitor switch, Apple Pencil, Mac gestures, windows you can move', { timeout: 150_000 }, async () => {
   const host = await open(true, { native: true });
   await host.page.waitForFunction(() => document.getElementById('shareStatus').textContent.includes('Waiting'), null, { timeout: 15_000 });

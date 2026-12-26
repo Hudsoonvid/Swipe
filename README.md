@@ -54,6 +54,7 @@ On the iPad, open https://hudsoonvid.github.io/Swipe/ and tap **⌨🖱 Use as k
 - **Apple Pencil:** points exactly where you touch: on the Screen window, in Direct mode, and on the trackpad (like a drawing tablet). Hover moves the pointer (iPad Pro). On a Windows PC, pressure and tilt reach drawing apps as real pen input. Your palm is ignored while you write.
 - **Snap to buttons:** a Pencil tap (or a finger tap in Direct / Screen) that just misses a button, link, menu item, checkbox or tab clicks that control instead. Windows reports where they are through its accessibility interface. Turn it off in ⚙ Layout.
 - **Keyboard:** 60% to 100% layouts with holdable keys and sticky modifiers. Tap Ctrl once and it applies to the next key. On 60%/70%, an *Fn* layer gives F1–F12 and arrows. A Magic Keyboard works too, and ⌨ in the toolbar brings up the iPad's own keyboard.
+- **Sound only:** tap **🔊** in the toolbar to hide the keyboard and trackpad and just play the PC's sound on your phone or iPad; tap it again to get your layout back. To have sound *and* the controls, turn on *⚙ Layout → Play the PC's sound here*. Needs a Windows PC (the PC keeps playing the sound too).
 - **Hotkeys (like a Stream Deck):** *⚙ → Edit hotkeys*. An action is a key combo (`Ctrl+Shift+Esc`, `Win+Shift+S`, `VolUp`), text in quotes (`"hello"`), a pause (`wait 300`), or several of those separated by commas: `Win+R, wait 400, "notepad", Enter`. `Mod` means Ctrl on Windows and ⌘ on a Mac.
 
 Your layout, gestures and hotkeys are saved on the iPad.
